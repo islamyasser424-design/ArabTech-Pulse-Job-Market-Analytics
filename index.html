@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ArabTech Pulse — Job • Market • Analytics</title>
+  <meta name="description" content="Live interactive analytics dashboard tracking tech job demand, skills, seniority, remote work, and disclosed USD salaries across MENA markets.">
+  <link rel="icon" type="image/png" href="logo.png">
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- Prevent theme flash on initial load -->
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('arabtech-pulse-theme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var theme = saved === 'dark' || saved === 'light' ? saved : (prefersDark ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme', theme);
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'light');
+      }
+    })();
+  </script>
+
+  <link rel="stylesheet" href="styles.css">
+
+  <!-- CDN Dependencies: Chart.js 4.x & PapaParse 5.x -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to dashboard content</a>
+
+  <!-- Top Navigation Header -->
+  <header class="site-header" role="banner">
+    <div class="container header-inner">
+      <div class="brand-group">
+        <a href="#" class="brand-link" aria-label="ArabTech Pulse — Job Market Analytics Home" id="brand-home-link">
+          <span class="logo-frame">
+            <img
+              src="logo.png"
+              alt="ArabTech Pulse — Job • Market • Analytics"
+              class="brand-logo"
+              width="200"
+              height="50"
+            >
+          </span>
+        </a>
+        <h1 class="sr-only">ArabTech Pulse — Job Market Analytics Dashboard</h1>
+      </div>
+
+      <div class="header-controls">
+        <div class="sync-status" id="sync-status" role="status" aria-live="polite">
+          <span class="status-dot" id="status-dot" aria-hidden="true"></span>
+          <span class="status-text" id="last-updated-text">Last Updated: --:--:--</span>
+        </div>
+
+        <button
+          type="button"
+          class="btn btn-secondary btn-sync"
+          id="sync-now-btn"
+          aria-label="Sync live data from Google Sheets now"
+        >
+          <svg class="icon icon-sync" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+            <path d="M16 16h5v5"></path>
+          </svg>
+          <span>Sync Now</span>
+        </button>
+
+        <button
+          type="button"
+          class="btn btn-icon theme-toggle"
+          id="theme-toggle-btn"
+          aria-label="Toggle dark mode"
+          aria-pressed="false"
+          title="Switch theme"
+        >
+          <svg class="icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2"></path>
+            <path d="M12 20v2"></path>
+            <path d="m4.93 4.93 1.41 1.41"></path>
+            <path d="m17.66 17.66 1.41 1.41"></path>
+            <path d="M2 12h2"></path>
+            <path d="M20 12h2"></path>
+            <path d="m6.34 17.66-1.41 1.41"></path>
+            <path d="m19.07 4.93-1.41 1.41"></path>
+          </svg>
+          <svg class="icon icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+          <span class="theme-toggle-label" id="theme-toggle-label">Dark</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="container main-content">
+    <!-- Graceful Error / Retry Banner -->
+    <section
+      class="alert-banner hidden"
+      id="error-banner"
+      role="alert"
+      aria-live="assertive"
+    >
+      <div class="alert-body">
+        <svg class="icon alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="12" x2="12" y1="8" y2="12"></line>
+          <line x1="12" x2="12.01" y1="16" y2="16"></line>
+        </svg>
+        <div class="alert-copy">
+          <strong class="alert-title" id="error-title">Unable to load live spreadsheet data</strong>
+          <p class="alert-message" id="error-message"></p>
+        </div>
+      </div>
+      <div class="alert-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="retry-sync-btn">Retry Sync</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="dismiss-error-btn" aria-label="Dismiss error banner">Dismiss</button>
+      </div>
+    </section>
+
+    <!-- Slicer & Search Control Bar -->
+    <section class="panel slicer-panel" aria-label="Dashboard filters">
+      <div class="slicer-grid">
+        <div class="control-group control-search">
+          <label for="filter-search" class="control-label">Search roles or companies</label>
+          <div class="search-input-wrap">
+            <svg class="icon search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <path d="m21 21-4.3-4.3"></path>
+            </svg>
+            <input
+              type="search"
+              id="filter-search"
+              class="control-input"
+              placeholder="Search title or company..."
+              autocomplete="off"
+              spellcheck="false"
+            >
+            <button
+              type="button"
+              id="clear-search-btn"
+              class="input-clear-btn hidden"
+              aria-label="Clear search text"
+              title="Clear search"
+            >&times;</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label for="filter-country" class="control-label">Country</label>
+          <select id="filter-country" class="control-select" data-filter-key="target_country">
+            <option value="">All Countries</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="filter-domain" class="control-label">Tech Domain</label>
+          <select id="filter-domain" class="control-select" data-filter-key="tech_domain">
+            <option value="">All Domains</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="filter-seniority" class="control-label">Seniority</label>
+          <select id="filter-seniority" class="control-select" data-filter-key="seniority_level">
+            <option value="">All Levels</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="filter-remote" class="control-label">Work Mode</label>
+          <select id="filter-remote" class="control-select" data-filter-key="is_remote">
+            <option value="">All</option>
+            <option value="Remote">Remote</option>
+            <option value="On-site">On-site</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="filter-month" class="control-label">Posted Month</label>
+          <select id="filter-month" class="control-select" data-filter-key="posted_month">
+            <option value="">All Months</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="filter-salary" class="control-label">Salary Status</label>
+          <select id="filter-salary" class="control-select" data-filter-key="salary_status">
+            <option value="">All</option>
+            <option value="Disclosed">Disclosed</option>
+            <option value="Not Disclosed">Not Disclosed</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Active Filter Chips Strip -->
+      <div class="active-filters-bar hidden" id="active-filters-bar" aria-live="polite">
+        <div class="active-filters-label">
+          <span class="active-dot" aria-hidden="true"></span>
+          <span>Active filters</span>
+        </div>
+        <div class="chips-list" id="filter-chips"></div>
+        <button type="button" class="btn btn-clear-all" id="clear-all-filters-btn">
+          Clear All Filters
+        </button>
+      </div>
+    </section>
+
+    <!-- Initial Loading Skeleton (Hidden once live data loads) -->
+    <section class="skeleton-view" id="loading-skeleton" aria-label="Loading live analytics data" aria-busy="true">
+      <div class="kpi-grid">
+        <div class="panel kpi-card skeleton-card">
+          <div class="skeleton-line w-40"></div>
+          <div class="skeleton-line h-lg w-55"></div>
+          <div class="skeleton-line w-70"></div>
+        </div>
+        <div class="panel kpi-card skeleton-card">
+          <div class="skeleton-line w-45"></div>
+          <div class="skeleton-line h-lg w-45"></div>
+          <div class="skeleton-line w-65"></div>
+        </div>
+        <div class="panel kpi-card skeleton-card">
+          <div class="skeleton-line w-55"></div>
+          <div class="skeleton-line h-lg w-50"></div>
+          <div class="skeleton-line w-75"></div>
+        </div>
+        <div class="panel kpi-card skeleton-card">
+          <div class="skeleton-line w-50"></div>
+          <div class="skeleton-line h-lg w-60"></div>
+          <div class="skeleton-line w-65"></div>
+        </div>
+      </div>
+
+      <div class="charts-grid">
+        <div class="panel chart-card span-7 skeleton-chart">
+          <div class="skeleton-line w-35"></div>
+          <div class="skeleton-block"></div>
+        </div>
+        <div class="panel chart-card span-5 skeleton-chart">
+          <div class="skeleton-line w-45"></div>
+          <div class="skeleton-block"></div>
+        </div>
+        <div class="panel chart-card span-7 skeleton-chart">
+          <div class="skeleton-line w-40"></div>
+          <div class="skeleton-block"></div>
+        </div>
+        <div class="panel chart-card span-5 skeleton-chart">
+          <div class="skeleton-line w-50"></div>
+          <div class="skeleton-block"></div>
+        </div>
+      </div>
+
+      <div class="panel table-panel skeleton-table">
+        <div class="skeleton-line w-30"></div>
+        <div class="skeleton-row"></div>
+        <div class="skeleton-row"></div>
+        <div class="skeleton-row"></div>
+        <div class="skeleton-row"></div>
+        <div class="skeleton-row"></div>
+      </div>
+    </section>
+
+    <!-- Live Dashboard Content -->
+    <div id="dashboard-content" class="dashboard-content hidden">
+      <!-- KPI Strip (4 Cards) -->
+      <section class="kpi-grid" aria-label="Key market indicators">
+        <article class="panel kpi-card" id="kpi-total-card">
+          <div class="kpi-top">
+            <span class="kpi-label">Total Jobs</span>
+            <span class="kpi-badge kpi-badge-blue" id="kpi-total-share">100%</span>
+          </div>
+          <div class="kpi-value tabular-nums" id="kpi-total-value">—</div>
+          <p class="kpi-sub tabular-nums" id="kpi-total-sub">Loading dataset…</p>
+        </article>
+
+        <article class="panel kpi-card" id="kpi-remote-card">
+          <div class="kpi-top">
+            <span class="kpi-label">Remote Share</span>
+            <span class="kpi-badge kpi-badge-cyan">Work Mode</span>
+          </div>
+          <div class="kpi-value tabular-nums" id="kpi-remote-value">—</div>
+          <p class="kpi-sub tabular-nums" id="kpi-remote-sub">Remote vs. on-site listings</p>
+        </article>
+
+        <article class="panel kpi-card" id="kpi-salary-card">
+          <div class="kpi-top">
+            <span class="kpi-label">Median Monthly Salary</span>
+            <span class="kpi-badge kpi-badge-navy">USD / mo</span>
+          </div>
+          <div class="kpi-value tabular-nums" id="kpi-salary-value">—</div>
+          <p class="kpi-sub tabular-nums" id="kpi-salary-sub">Disclosed numeric rows only</p>
+        </article>
+
+        <article class="panel kpi-card" id="kpi-skill-card">
+          <div class="kpi-top">
+            <span class="kpi-label">Top In-Demand Skill</span>
+            <span class="kpi-badge kpi-badge-orange">Skills Pulse</span>
+          </div>
+          <div class="kpi-value kpi-value-text" id="kpi-skill-value">—</div>
+          <p class="kpi-sub tabular-nums" id="kpi-skill-sub">From matched Bridge_Skills</p>
+        </article>
+      </section>
+
+      <!-- Analytics Charts Grid (6 Interactive Cross-Filtering Charts) -->
+      <section class="charts-grid" aria-label="Interactive market analytics charts">
+        <!-- 1. Jobs by Month -->
+        <article class="panel chart-card span-7" id="card-chart-month">
+          <header class="card-header">
+            <div>
+              <h2 class="card-title">Jobs by Month</h2>
+              <p class="card-subtitle" id="hint-chart-month">Click any month point to filter timeline</p>
+            </div>
+            <button type="button" class="chart-reset-pill hidden" data-clear-key="posted_month" id="clear-chart-month">Clear month</button>
+          </header>
+          <div class="chart-stage">
+            <canvas id="chart-month" role="img" aria-label="Jobs by Month line and area chart"></canvas>
+            <div class="chart-empty hidden" id="empty-chart-month">No postings match the active filters.</div>
+          </div>
+        </article>
+
+        <!-- 2. Jobs by Country -->
+        <article class="panel chart-card span-5" id="card-chart-country">
+          <header class="card-header">
+            <div>
+              <h2 class="card-title">Jobs by Country</h2>
+              <p class="card-subtitle" id="hint-chart-country">Click a country bar to cross-filter</p>
+            </div>
+            <button type="button" class="chart-reset-pill hidden" data-clear-key="target_country" id="clear-chart-country">Clear country</button>
+          </header>
+          <div class="chart-stage">
+            <canvas id="chart-country" role="img" aria-label="Jobs by Country horizontal bar chart"></canvas>
+            <div class="chart-empty hidden" id="empty-chart-country">No countries match the active filters.</div>
+          </div>
+        </article>
+
+        <!-- 3. Top 12 Skills -->
+        <article class="panel chart-card span-7" id="card-chart-skills">
+          <header class="card-header">
+            <div>
+              <h2 class="card-title">Top 12 In-Demand Skills</h2>
+              <p class="card-subtitle" id="hint-chart-skills">Joined from Bridge_Skills — click a skill to filter</p>
+            </div>
+            <button type="button" class="chart-reset-pill hidden" data-clear-key="skill" id="clear-chart-skills">Clear skill</button>
+          </header>
+          <div class="chart-stage chart-stage-tall">
+            <canvas id="chart-skills" role="img" aria-label="Top 12 Skills horizontal bar chart"></canvas>
+            <div class="chart-empty hidden" id="empty-chart-skills">No skill mentions match the active filters.</div>
+          </div>
+        </article>
+
+        <!-- 4. Seniority Distribution -->
+        <article class="panel chart-card span-5" id="card-chart-seniority">
+          <header class="card-header">
+            <div>
+              <h2 class="card-title">Seniority Distribution</h2>
+              <p class="card-subtitle" id="hint-chart-seniority">Click a slice or legend item to filter</p>
+            </div>
+            <button type="button" class="chart-reset-pill hidden" data-clear-key="seniority_level" id="clear-chart-seniority">Clear level</button>
+          </header>
+          <div class="chart-stage chart-stage-tall">
+            <canvas id="chart-seniority" role="img" aria-label="Seniority Distribution doughnut chart"></canvas>
+            <div class="chart-empty hidden" id="empty-chart-seniority">No seniority data matches the active filters.</div>
+          </div>
+        </article>
+
+        <!-- 5. Jobs by Tech Domain -->
+        <article class="panel chart-card span-6" id="card-chart-domain">
+          <header class="card-header">
+            <div>
+              <h2 class="card-title">Jobs by Tech Domain</h2>
+              <p class="card-subtitle" id="hint-chart-domain">Emerging roles highlighted in orange — click to filter</p>
+            </div>
+            <button type="button" class="chart-reset-pill hidden" data-clear-key="tech_domain" id="clear-chart-domain">Clear domain</button>
+          </header>
+          <div class="chart-stage">
+            <canvas id="chart-domain" role="img" aria-label="Jobs by Tech Domain bar chart"></canvas>
+            <div class="chart-empty hidden" id="empty-chart-domain">No domains match the active filters.</div>
+          </div>
+        </article>
+
+        <!-- 6. Average Monthly Salary by Country -->
+        <article class="panel chart-card span-6" id="card-chart-salary">
+          <header class="card-header">
+            <div>
+              <h2 class="card-title">Average Monthly Salary by Country</h2>
+              <p class="card-subtitle" id="hint-chart-salary">Disclosed USD salaries only — click a country to filter</p>
+            </div>
+            <button type="button" class="chart-reset-pill hidden" data-clear-key="target_country" id="clear-chart-salary">Clear country</button>
+          </header>
+          <div class="chart-stage">
+            <canvas id="chart-salary" role="img" aria-label="Average Monthly Salary by Country bar chart"></canvas>
+            <div class="chart-empty hidden" id="empty-chart-salary">No disclosed USD salaries match the active filters.</div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Interactive Job Listings Table -->
+      <section class="panel table-panel" aria-label="Filtered job listings">
+        <header class="table-toolbar">
+          <div class="table-heading-group">
+            <h2 class="card-title">Job Listings</h2>
+            <span class="record-count tabular-nums" id="table-total-badge">0 matching jobs</span>
+          </div>
+
+          <button type="button" class="btn btn-primary btn-sm" id="export-csv-btn">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" x2="12" y1="15" y2="3"></line>
+            </svg>
+            <span>Download Filtered CSV</span>
+          </button>
+        </header>
+
+        <div class="table-scroll" role="region" aria-label="Scrollable job listings table" tabindex="0">
+          <table class="data-table" id="jobs-table">
+            <thead>
+              <tr>
+                <th scope="col" aria-sort="none">
+                  <button type="button" class="sort-btn" data-sort-col="title">
+                    <span>Job Title</span>
+                    <span class="sort-indicator" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th scope="col" aria-sort="none">
+                  <button type="button" class="sort-btn" data-sort-col="company">
+                    <span>Company</span>
+                    <span class="sort-indicator" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th scope="col" aria-sort="none">
+                  <button type="button" class="sort-btn" data-sort-col="target_country">
+                    <span>Country</span>
+                    <span class="sort-indicator" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th scope="col" aria-sort="none">
+                  <button type="button" class="sort-btn" data-sort-col="seniority_level">
+                    <span>Seniority</span>
+                    <span class="sort-indicator" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th scope="col" aria-sort="none">
+                  <button type="button" class="sort-btn" data-sort-col="is_remote">
+                    <span>Remote</span>
+                    <span class="sort-indicator" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th scope="col" class="col-num" aria-sort="none">
+                  <button type="button" class="sort-btn sort-btn-right" data-sort-col="salary_monthly_usd">
+                    <span>Monthly Salary</span>
+                    <span class="sort-indicator" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th scope="col" class="col-date" aria-sort="descending">
+                  <button type="button" class="sort-btn sort-btn-right" data-sort-col="date_posted">
+                    <span>Date Posted</span>
+                    <span class="sort-indicator" aria-hidden="true"></span>
+                  </button>
+                </th>
+              </tr>
+            </thead>
+            <tbody id="jobs-table-body">
+              <!-- Rendered safely via DOM nodes in app.js -->
+            </tbody>
+          </table>
+
+          <div class="table-empty hidden" id="table-empty-state">
+            <p class="table-empty-title">No job listings match your current filters.</p>
+            <p class="table-empty-sub">Adjust a slicer or clear your active filters to restore the full dataset.</p>
+            <button type="button" class="btn btn-secondary btn-sm" id="empty-reset-btn">Clear All Filters</button>
+          </div>
+        </div>
+
+        <footer class="table-footer" id="table-pagination-footer">
+          <div class="pagination-info tabular-nums" id="pagination-info">Showing 0–0 of 0</div>
+          <nav class="pagination-controls" id="pagination-controls" aria-label="Job table pagination"></nav>
+        </footer>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>ArabTech Pulse — Live MENA Tech Job Market Intelligence</span>
+      <span class="footer-meta">Auto-refreshes every 5 minutes from live Google Sheets</span>
+    </div>
+  </footer>
+</body>
+</html>
