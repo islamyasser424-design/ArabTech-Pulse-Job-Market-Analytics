@@ -281,6 +281,78 @@
     return `${(ratio * 100).toFixed(1)}%`;
   }
 
+  function normalizeYearMonth(raw, fallbackDate) {
+    const candidate = cleanString(raw) || cleanString(fallbackDate);
+    if (!candidate) return '';
+    const iso = /^(\d{4})[-/](\d{1,2})(?:[-/]\d{1,2})?/.exec(candidate);
+    if (iso) {
+      const year = parseInt(iso[1], 10);
+      const month = parseInt(iso[2], 10);
+      if (month >= 1 && month <= 12) {
+        return `${year}-${String(month).padStart(2, '0')}`;
+      }
+    }
+    return cleanString(raw);
+  }
+
+  function yearMonthToIndex(ym) {
+    const match = /^(\d{4})-(\d{2})$/.exec(ym);
+    if (!match) return null;
+    const year = parseInt(match[1], 10);
+    const month = parseInt(match[2], 10);
+    if (month < 1 || month > 12) return null;
+    return year * 12 + (month - 1);
+  }
+
+  function indexToYearMonth(idx) {
+    const year = Math.floor(idx / 12);
+    const month = (idx % 12) + 1;
+    return `${year}-${String(month).padStart(2, '0')}`;
+  }
+
+  function compareYearMonthAsc(a, b) {
+    const ia = yearMonthToIndex(a);
+    const ib = yearMonthToIndex(b);
+    if (ia !== null && ib !== null) return ia - ib;
+    if (ia !== null) return -1;
+    if (ib !== null) return 1;
+    return a.localeCompare(b);
+  }
+
+  function buildContinuousMonthKeys(countsMap) {
+    const rawKeys = Array.from(countsMap.keys());
+    if (!rawKeys.length) return [];
+
+    let minIdx = Infinity;
+    let maxIdx = -Infinity;
+    const nonIsoKeys = [];
+
+    for (let i = 0; i < rawKeys.length; i++) {
+      const idx = yearMonthToIndex(rawKeys[i]);
+      if (idx !== null) {
+        if (idx < minIdx) minIdx = idx;
+        if (idx > maxIdx) maxIdx = idx;
+      } else {
+        nonIsoKeys.push(rawKeys[i]);
+      }
+    }
+
+    const keys = [];
+    if (minIdx !== Infinity && maxIdx !== -Infinity && maxIdx - minIdx <= 120) {
+      for (let idx = minIdx; idx <= maxIdx; idx++) {
+        keys.push(indexToYearMonth(idx));
+      }
+    } else {
+      rawKeys
+        .filter((k) => yearMonthToIndex(k) !== null)
+        .sort(compareYearMonthAsc)
+        .forEach((k) => keys.push(k));
+    }
+
+    nonIsoKeys.sort((a, b) => a.localeCompare(b)).forEach((k) => keys.push(k));
+    return keys;
+  }
+
   function formatMonthLabel(ym, compact) {
     const match = /^(\d{4})-(\d{2})$/.exec(ym);
     if (!match) return ym || 'Unknown';
@@ -463,7 +535,7 @@
       const techDomain = cleanString(r.tech_domain) || 'Unspecified';
       const seniorityLevel = cleanString(r.seniority_level) || 'Unspecified';
       const datePosted = cleanString(r.date_posted);
-      const postedMonth = cleanString(r.posted_month) || (datePosted.length >= 7 ? datePosted.slice(0, 7) : '');
+      const postedMonth = normalizeYearMonth(r.posted_month, datePosted);
       const rawSalaryStatus = cleanString(r.salary_status);
       const salaryStatus = /^disclosed$/i.test(rawSalaryStatus) ? 'Disclosed' : 'Not Disclosed';
       const salaryMonthly = parseSalary(r.salary_monthly_usd);
@@ -619,7 +691,7 @@
       if (ib !== -1) return 1;
       return a.localeCompare(b);
     });
-    const sortedMonths = Array.from(months).sort((a, b) => b.localeCompare(a));
+    const sortedMonths = Array.from(months).sort((a, b) => compareYearMonthAsc(b, a));
 
     populateSelect(dom.filterCountry, sortedCountries, 'All Countries', null, filterState.target_country);
     populateSelect(dom.filterDomain, sortedDomains, 'All Domains', null, filterState.tech_domain);
@@ -925,9 +997,9 @@
       if (m) counts.set(m, (counts.get(m) || 0) + 1);
     }
 
-    const keys = Array.from(counts.keys()).sort((a, b) => a.localeCompare(b));
+    const keys = buildContinuousMonthKeys(counts);
     const labels = keys.map((k) => formatMonthLabel(k, true));
-    const values = keys.map((k) => counts.get(k));
+    const values = keys.map((k) => counts.get(k) || 0);
     const selected = filterState.posted_month;
 
     updateChartCardChrome(
@@ -938,18 +1010,25 @@
     );
     setChartEmpty('month', keys.length === 0);
 
-    const pointBg = keys.map((k) => {
-      if (!selected) return BRAND.blue;
-      return k === selected ? BRAND.orange : hexToRgba(BRAND.blue, theme.dimAlpha);
+    const pointBg = keys.map((k, idx) => {
+      if (selected) {
+        return k === selected ? BRAND.orange : hexToRgba(BRAND.blue, theme.dimAlpha);
+      }
+      return values[idx] > 0 ? BRAND.blue : hexToRgba(BRAND.cyan, 0.45);
     });
-    const pointBorder = keys.map((k) => {
+    const pointBorder = keys.map((k, idx) => {
       if (selected && k === selected) return theme.surface;
-      return selected ? hexToRgba(BRAND.blue, theme.dimAlpha) : theme.surface;
+      if (selected) return hexToRgba(BRAND.blue, theme.dimAlpha);
+      return values[idx] > 0 ? theme.surface : 'transparent';
     });
-    const pointRadius = keys.map((k) => {
-      if (selected) return k === selected ? 7 : 3;
+    const pointRadius = keys.map((k, idx) => {
+      if (selected) return k === selected ? 7 : (values[idx] > 0 ? 3 : 2);
+      if (values[idx] === 0) return 2.5;
       return keys.length > 18 ? 3.5 : 4.5;
     });
+
+    const useAutoSkip = keys.length > 14;
+    const xMaxRotation = keys.length > 10 ? 35 : 0;
 
     const ctx = dom.canvases.month.getContext('2d');
     const gradient = ctx.createLinearGradient(0, 0, 0, 270);
@@ -970,7 +1049,8 @@
               backgroundColor: gradient,
               borderWidth: 2.4,
               fill: true,
-              tension: 0.3,
+              tension: 0.25,
+              cubicInterpolationMode: 'monotone',
               pointBackgroundColor: pointBg,
               pointBorderColor: pointBorder,
               pointBorderWidth: 2,
@@ -1006,7 +1086,7 @@
                   const key = chart && chart.$rawKeys ? chart.$rawKeys[items[0].dataIndex] : '';
                   return key ? `${formatMonthLabel(key, false)} (${key})` : '';
                 },
-                label: (item) => ` ${formatNumber(item.parsed.y)} jobs`,
+                label: (item) => ` ${formatNumber(item.parsed.y)} ${item.parsed.y === 1 ? 'job' : 'jobs'}`,
               },
             },
           },
@@ -1017,9 +1097,10 @@
               ticks: {
                 color: theme.textSecondary,
                 font: { size: 11 },
-                maxRotation: 0,
-                autoSkip: true,
-                maxTicksLimit: 10,
+                maxRotation: xMaxRotation,
+                minRotation: 0,
+                autoSkip: useAutoSkip,
+                maxTicksLimit: 14,
               },
             },
             y: {
@@ -1052,6 +1133,8 @@
       };
       chart.options.scales.x.border.color = theme.axisBorder;
       chart.options.scales.x.ticks.color = theme.textSecondary;
+      chart.options.scales.x.ticks.autoSkip = useAutoSkip;
+      chart.options.scales.x.ticks.maxRotation = xMaxRotation;
       chart.options.scales.y.grid.color = theme.gridColor;
       chart.options.scales.y.ticks.color = theme.textSecondary;
       chart.update(animMode);

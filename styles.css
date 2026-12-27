@@ -227,27 +227,27 @@ a:hover {
   text-decoration: none;
 }
 
-/* Light mode: sits cleanly directly on header; Dark mode: crisp soft light pill keeps navy "A" & wordmark ultra-sharp */
+/* Transparent logo in both Light and Dark themes (zero background box) */
 .logo-frame {
   display: inline-flex;
   align-items: center;
-  padding: 3px 4px;
-  border-radius: 10px;
+  padding: 0;
   background-color: transparent;
-  transition: background-color 180ms ease, padding 180ms ease, box-shadow 180ms ease;
-}
-
-[data-theme="dark"] .logo-frame {
-  background-color: #F4F7FB;
-  padding: 5px 12px;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25), 0 1px 6px rgba(0, 0, 0, 0.35);
 }
 
 .brand-logo {
-  height: 40px;
+  height: 42px;
   width: auto;
-  max-width: 210px;
+  max-width: 220px;
   object-fit: contain;
+}
+
+[data-theme="light"] .brand-logo-dark {
+  display: none;
+}
+
+[data-theme="dark"] .brand-logo-light {
+  display: none;
 }
 
 .header-controls {
@@ -1354,12 +1354,8 @@ th[aria-sort="descending"] .sort-indicator::after {
   }
 
   .brand-logo {
-    height: 34px;
-    max-width: 180px;
-  }
-
-  [data-theme="dark"] .logo-frame {
-    padding: 4px 9px;
+    height: 36px;
+    max-width: 190px;
   }
 
   .header-controls {
